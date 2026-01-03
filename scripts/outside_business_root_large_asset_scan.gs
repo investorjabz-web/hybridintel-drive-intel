@@ -34,6 +34,12 @@ const VIDEO_EXTENSIONS = ["mp4", "mov", "mkv", "avi", "webm", "m4v"];
 // Name of the Google Sheet that will contain the report
 const REPORT_SHEET_NAME = "OutsideBusinessRoot_LargeAssets";
 
+// Name of the Google Sheet that will contain migration batches
+const BATCH_SHEET_NAME = "OutsideBusinessRoot_MigrationBatches";
+
+// Number of files per migration batch
+const BATCH_SIZE = 5;
+
 /**
  * ====================================================================
  * STEP 2: RUN THE SCRIPT
@@ -353,7 +359,8 @@ function createReportSheet(largeAssets) {
     "Shared",
     "Parent Path",
     "Recommended Action",
-    "Notes"
+    "Notes",
+    "Migration Status"
   ];
 
   sheet.appendRow(headers);
@@ -377,7 +384,8 @@ function createReportSheet(largeAssets) {
       asset.shared ? "Yes" : "No",
       asset.parentPath,
       asset.recommendedAction,
-      asset.notes
+      asset.notes,
+      "pending"  // Default migration status
     ]);
   });
 
@@ -416,6 +424,267 @@ function createReportSheet(largeAssets) {
 
   Logger.log("✓ Report created successfully");
   Logger.log("  Total files: " + largeAssets.length);
+  Logger.log("  Total size: " + totalGB.toFixed(2) + " GB");
+  Logger.log("  Sheet URL: " + spreadsheet.getUrl());
+}
+
+/**
+ * ====================================================================
+ * MIGRATION BATCH GENERATOR
+ * ====================================================================
+ *
+ * Run this AFTER you've run the initial scan to create organized batches
+ * of files to migrate. This makes the migration process more manageable.
+ *
+ * ====================================================================
+ */
+
+/**
+ * Generates migration batches from the scan results
+ *
+ * This function:
+ * 1. Reads the scan results from "OutsideBusinessRoot_LargeAssets"
+ * 2. Filters for files that can be migrated (not manual_download_required)
+ * 3. Sorts by size (largest first) to free up space quickly
+ * 4. Groups files into batches of 5
+ * 5. Creates a new sheet "OutsideBusinessRoot_MigrationBatches"
+ *
+ * IMPORTANT: This is READ-ONLY - it does NOT move, copy, or delete files
+ */
+function generateMigrationBatches() {
+  Logger.log("=== Starting Migration Batch Generation ===");
+
+  // Step 1: Find the scan results sheet
+  Logger.log("Looking for scan results sheet: " + REPORT_SHEET_NAME);
+  const scanSheetFiles = DriveApp.getFilesByName(REPORT_SHEET_NAME);
+
+  if (!scanSheetFiles.hasNext()) {
+    throw new Error("❌ ERROR: Cannot find sheet '" + REPORT_SHEET_NAME + "'. Please run scanForLargeVideosOutsideBusinessRoot() first!");
+  }
+
+  const scanSheetFile = scanSheetFiles.next();
+  const scanSpreadsheet = SpreadsheetApp.open(scanSheetFile);
+  const scanSheet = scanSpreadsheet.getActiveSheet();
+
+  Logger.log("✓ Found scan results sheet");
+
+  // Step 2: Read all data from the scan sheet
+  const dataRange = scanSheet.getDataRange();
+  const allData = dataRange.getValues();
+
+  // Find header row (skip summary rows)
+  let headerRowIndex = -1;
+  for (let i = 0; i < allData.length; i++) {
+    if (allData[i][0] === "File ID") {
+      headerRowIndex = i;
+      break;
+    }
+  }
+
+  if (headerRowIndex === -1) {
+    throw new Error("❌ ERROR: Cannot find header row in scan results sheet");
+  }
+
+  const headers = allData[headerRowIndex];
+  Logger.log("✓ Found headers at row " + (headerRowIndex + 1));
+
+  // Find column indices
+  const fileIdCol = headers.indexOf("File ID");
+  const fileNameCol = headers.indexOf("File Name");
+  const sizeGBCol = headers.indexOf("Size (GB)");
+  const recommendedActionCol = headers.indexOf("Recommended Action");
+  const migrationStatusCol = headers.indexOf("Migration Status");
+
+  if (fileIdCol === -1 || fileNameCol === -1 || sizeGBCol === -1 || recommendedActionCol === -1) {
+    throw new Error("❌ ERROR: Missing required columns in scan results sheet");
+  }
+
+  // Step 3: Filter and collect eligible files
+  Logger.log("\n=== Filtering Files for Migration ===");
+  const eligibleFiles = [];
+
+  for (let i = headerRowIndex + 1; i < allData.length; i++) {
+    const row = allData[i];
+
+    // Skip empty rows
+    if (!row[fileIdCol]) {
+      continue;
+    }
+
+    const recommendedAction = row[recommendedActionCol];
+    const migrationStatus = migrationStatusCol !== -1 ? row[migrationStatusCol] : "";
+
+    // Filter criteria:
+    // 1. NOT manual_download_required
+    // 2. Migration status is empty or "pending"
+    if (recommendedAction !== "manual_download_required" &&
+        (migrationStatus === "" || migrationStatus === "pending")) {
+      eligibleFiles.push({
+        fileId: row[fileIdCol],
+        fileName: row[fileNameCol],
+        sizeGB: parseFloat(row[sizeGBCol]),
+        recommendedAction: recommendedAction,
+        migrationStatus: migrationStatus || "pending"
+      });
+    }
+  }
+
+  Logger.log("✓ Found " + eligibleFiles.length + " eligible files for migration");
+
+  if (eligibleFiles.length === 0) {
+    Logger.log("⚠ No files to migrate. Either all files require manual download or all are already migrated.");
+    return;
+  }
+
+  // Step 4: Sort by size (largest first)
+  Logger.log("Sorting files by size (largest first)...");
+  eligibleFiles.sort(function(a, b) {
+    return b.sizeGB - a.sizeGB;  // Descending order
+  });
+
+  // Step 5: Create batches
+  Logger.log("\n=== Creating Batches ===");
+  const batches = [];
+  let currentBatchId = 1;
+
+  for (let i = 0; i < eligibleFiles.length; i += BATCH_SIZE) {
+    const batchFiles = eligibleFiles.slice(i, i + BATCH_SIZE);
+    batchFiles.forEach(function(file) {
+      batches.push({
+        batchId: currentBatchId,
+        fileName: file.fileName,
+        sizeGB: file.sizeGB,
+        recommendedAction: file.recommendedAction,
+        fileLink: "https://drive.google.com/file/d/" + file.fileId + "/view",
+        migrationStatus: file.migrationStatus
+      });
+    });
+    currentBatchId++;
+  }
+
+  Logger.log("✓ Created " + (currentBatchId - 1) + " batches with " + BATCH_SIZE + " files each (last batch may have fewer)");
+
+  // Step 6: Create or update the batch sheet
+  Logger.log("\n=== Creating Batch Sheet ===");
+  createBatchSheet(batches);
+
+  Logger.log("\n=== ✓ BATCH GENERATION COMPLETE ===");
+  Logger.log("Check your Google Drive for the sheet: " + BATCH_SHEET_NAME);
+  Logger.log("Total files in batches: " + eligibleFiles.length);
+  Logger.log("Total batches: " + (currentBatchId - 1));
+}
+
+/**
+ * Creates or updates the migration batch Google Sheet
+ *
+ * @param {Array} batches - Array of batch objects
+ */
+function createBatchSheet(batches) {
+  // Try to find existing batch sheet
+  const existingSheets = DriveApp.getFilesByName(BATCH_SHEET_NAME);
+  let spreadsheet;
+
+  if (existingSheets.hasNext()) {
+    // Open existing sheet
+    const existingFile = existingSheets.next();
+    spreadsheet = SpreadsheetApp.open(existingFile);
+    Logger.log("Found existing batch sheet, will overwrite data");
+  } else {
+    // Create new sheet
+    spreadsheet = SpreadsheetApp.create(BATCH_SHEET_NAME);
+    Logger.log("Created new batch sheet: " + BATCH_SHEET_NAME);
+  }
+
+  const sheet = spreadsheet.getActiveSheet();
+
+  // Clear existing content
+  sheet.clear();
+
+  // Set up headers
+  const headers = [
+    "Batch ID",
+    "File Name",
+    "Size (GB)",
+    "Recommended Action",
+    "File Link",
+    "Migration Status"
+  ];
+
+  sheet.appendRow(headers);
+
+  // Format header row
+  const headerRange = sheet.getRange(1, 1, 1, headers.length);
+  headerRange.setFontWeight("bold");
+  headerRange.setBackground("#34a853");  // Green color for batch sheet
+  headerRange.setFontColor("#ffffff");
+
+  // Add data rows
+  let currentBatchId = null;
+  batches.forEach(function(batch) {
+    const row = [
+      batch.batchId,
+      batch.fileName,
+      batch.sizeGB.toFixed(2),
+      batch.recommendedAction,
+      batch.fileLink,
+      batch.migrationStatus
+    ];
+
+    sheet.appendRow(row);
+
+    // Highlight the start of each new batch
+    if (currentBatchId !== batch.batchId) {
+      const rowIndex = sheet.getLastRow();
+      const batchIdCell = sheet.getRange(rowIndex, 1);
+      batchIdCell.setBackground("#d9ead3");  // Light green for batch start
+      batchIdCell.setFontWeight("bold");
+      currentBatchId = batch.batchId;
+    }
+  });
+
+  // Auto-resize columns for better readability
+  for (let i = 1; i <= headers.length; i++) {
+    sheet.autoResizeColumn(i);
+  }
+
+  // Freeze header row
+  sheet.setFrozenRows(1);
+
+  // Add a summary at the top
+  sheet.insertRowBefore(1);
+  sheet.getRange(1, 1).setValue("MIGRATION BATCHES");
+  const totalBatches = batches.length > 0 ? batches[batches.length - 1].batchId : 0;
+  sheet.getRange(1, 2).setValue("Total batches: " + totalBatches + " | Files per batch: " + BATCH_SIZE);
+  sheet.getRange(1, 1, 1, 2).setFontWeight("bold").setBackground("#34a853").setFontColor("#ffffff");
+
+  // Calculate total size in batches
+  const totalGB = batches.reduce(function(sum, batch) {
+    return sum + batch.sizeGB;
+  }, 0);
+
+  sheet.insertRowBefore(2);
+  sheet.getRange(2, 1).setValue("Total Size to Migrate");
+  sheet.getRange(2, 2).setValue(totalGB.toFixed(2) + " GB");
+  sheet.getRange(2, 1, 1, 2).setFontWeight("bold").setBackground("#34a853").setFontColor("#ffffff");
+
+  // Add timestamp
+  sheet.insertRowBefore(3);
+  sheet.getRange(3, 1).setValue("Generated");
+  sheet.getRange(3, 2).setValue(new Date().toString());
+  sheet.getRange(3, 1, 1, 2).setFontWeight("bold").setBackground("#34a853").setFontColor("#ffffff");
+
+  // Add blank row before headers
+  sheet.insertRowBefore(4);
+
+  // Add instructions row
+  sheet.insertRowBefore(5);
+  sheet.getRange(5, 1).setValue("INSTRUCTIONS");
+  sheet.getRange(5, 2).setValue("Work through batches one at a time. Update Migration Status to 'completed' when done. Click File Link to open each file.");
+  sheet.getRange(5, 1, 1, 6).setBackground("#fff2cc").setFontStyle("italic");
+
+  Logger.log("✓ Batch sheet created successfully");
+  Logger.log("  Total batches: " + totalBatches);
+  Logger.log("  Total files: " + batches.length);
   Logger.log("  Total size: " + totalGB.toFixed(2) + " GB");
   Logger.log("  Sheet URL: " + spreadsheet.getUrl());
 }

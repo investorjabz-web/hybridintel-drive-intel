@@ -183,6 +183,7 @@ Below that, you'll see a table with these columns:
 | **Parent Path** | Where the file is located in Drive | `/Projects/Videos` |
 | **Recommended Action** | What you should do with this file | See below |
 | **Notes** | Additional information | `You own this file \| Not shared` |
+| **Migration Status** | Track migration progress | `pending` (default) |
 
 #### Recommended Actions Explained:
 
@@ -194,7 +195,115 @@ Below that, you'll see a table with these columns:
 
 ---
 
-## Part 5: Acting on the Results
+## Part 5: Creating Migration Batches (RECOMMENDED)
+
+**Why Use Batches?**
+
+Instead of manually going through a long list of files, the batch generator organizes your migration work into **manageable chunks of 5 files** each. This:
+- Prevents overwhelm when you have many files to migrate
+- Helps you track progress systematically
+- Prioritizes the largest files first to free up space quickly
+- Provides direct links to files for quick access
+- Excludes files that require manual download (those are handled separately)
+
+### Step 1: Run the Batch Generator
+
+After you've run the initial scan:
+
+1. Go back to **script.google.com**
+2. Open your project
+3. In the function dropdown (next to the Run button), select: **`generateMigrationBatches`**
+4. Click the **Run button (▶️)**
+5. Wait for the script to complete (this is much faster than the scan)
+
+### Step 2: Find the Batch Sheet
+
+1. Go to **Google Drive** in your browser
+2. Look for a spreadsheet named: **"OutsideBusinessRoot_MigrationBatches"**
+3. Open the spreadsheet
+
+### Understanding the Batch Sheet
+
+The batch sheet has a green header and shows:
+
+**Summary Section:**
+
+| Field | Value |
+|-------|-------|
+| **MIGRATION BATCHES** | Total batches: 8 \| Files per batch: 5 |
+| **Total Size to Migrate** | 42.5 GB |
+| **Generated** | Thu Jan 02 2026 11:15:30 GMT-0800 (PST) |
+| **INSTRUCTIONS** | Work through batches one at a time. Update Migration Status to 'completed' when done. Click File Link to open each file. |
+
+**Batch Table:**
+
+| Column | Description | Example |
+|--------|-------------|---------|
+| **Batch ID** | Which batch this file belongs to | `1`, `2`, `3`... |
+| **File Name** | Name of the file | `vacation_2024.mp4` |
+| **Size (GB)** | File size in gigabytes | `2.45` |
+| **Recommended Action** | What to do with this file | `copy_to_personal_then_delete` |
+| **File Link** | Direct link to open the file | Click to open in Drive |
+| **Migration Status** | Your progress tracker | `pending` or `completed` |
+
+### How Batches Are Organized
+
+- **Batch ID 1** contains the 5 LARGEST files (saves the most space)
+- **Batch ID 2** contains the next 5 largest files
+- And so on...
+- The last batch may have fewer than 5 files
+
+**Visual Example:**
+
+```
+Batch ID 1 (Light green background):
+  - huge_video.mp4 (5.2 GB)
+  - conference_2024.mov (4.8 GB)
+  - training.mp4 (3.9 GB)
+  - demo.mkv (3.1 GB)
+  - project_final.mp4 (2.7 GB)
+
+Batch ID 2:
+  - presentation.mov (2.4 GB)
+  - ...
+```
+
+### Working Through Batches
+
+**Best Practice Workflow:**
+
+1. **Start with Batch 1** (the largest files)
+2. **For each file in the batch:**
+   - Click the **File Link** to open it in Google Drive
+   - Follow the migration steps (see Part 6 below)
+   - When done, change **Migration Status** to `completed`
+3. **Complete all files in Batch 1** before moving to Batch 2
+4. **Take breaks between batches** - no need to rush!
+5. **Re-run the batch generator** if you want to see updated batches (it will exclude completed files if you've updated the status in the original scan sheet)
+
+### What's NOT in the Batches?
+
+Files requiring `manual_download_required` are **excluded** from batches because they need special handling. You'll find these in the original scan report and handle them separately.
+
+### Tracking Your Progress
+
+**In the Batch Sheet:**
+- Update **Migration Status** from `pending` to `completed` for each file
+
+**In the Original Scan Sheet:**
+- You can also update the **Migration Status** column there
+- This helps if you re-run the batch generator (it won't include completed files)
+
+### Re-generating Batches
+
+You can re-run `generateMigrationBatches()` anytime:
+- After completing some batches (update status in scan sheet first)
+- If you've run a new scan and want fresh batches
+- The script will overwrite the old batch sheet with new data
+
+---
+
+## Part 6: Acting on the Results
 
 ### Important Safety Reminders:
 
@@ -242,7 +351,7 @@ Below that, you'll see a table with these columns:
 
 ---
 
-## Part 6: Troubleshooting
+## Part 7: Troubleshooting
 
 ### Common Issues:
 
@@ -300,7 +409,7 @@ Below that, you'll see a table with these columns:
 
 ---
 
-## Part 7: Best Practices
+## Part 8: Best Practices
 
 ### Before Running:
 
@@ -324,7 +433,7 @@ Below that, you'll see a table with these columns:
 
 ---
 
-## Part 8: Frequently Asked Questions
+## Part 9: Frequently Asked Questions
 
 ### Q: Will this script delete or move any files?
 
@@ -356,11 +465,11 @@ Below that, you'll see a table with these columns:
 
 ---
 
-## Part 9: Support and Resources
+## Part 10: Support and Resources
 
 ### If You Need Help:
 
-1. **Re-read this SOP** - Most issues are covered in Part 6 (Troubleshooting)
+1. **Re-read this SOP** - Most issues are covered in Part 7 (Troubleshooting)
 2. **Check the Execution Log** - It shows exactly what the script is doing
 3. **Ask your IT department** - They may have specific policies about file migration
 4. **Search Google Apps Script documentation** - [developers.google.com/apps-script](https://developers.google.com/apps-script)
@@ -372,15 +481,25 @@ Below that, you'll see a table with these columns:
 
 ---
 
-## Part 10: Quick Reference
+## Part 11: Quick Reference
 
 ### Running the Script (After Initial Setup):
 
+**For Initial Scan:**
 1. Go to [script.google.com](https://script.google.com)
 2. Open your project
-3. Click **Run (▶️)** button
-4. Wait for completion
-5. Open the report in Google Drive
+3. Select function: `scanForLargeVideosOutsideBusinessRoot`
+4. Click **Run (▶️)** button
+5. Wait for completion
+6. Open the report in Google Drive
+
+**For Creating Batches:**
+1. Go to [script.google.com](https://script.google.com)
+2. Open your project
+3. Select function: `generateMigrationBatches`
+4. Click **Run (▶️)** button
+5. Wait for completion
+6. Open the batch sheet in Google Drive
 
 ### Key Configuration:
 
@@ -388,13 +507,20 @@ Below that, you'll see a table with these columns:
 BUSINESS_ROOT_FOLDER_ID = "YOUR_FOLDER_ID"  // Required
 SIZE_THRESHOLD_MB = 500                      // Default: 500 MB
 VIDEO_EXTENSIONS = ["mp4","mov",...]         // Default: 6 formats
+BATCH_SIZE = 5                               // Default: 5 files per batch
 ```
 
-### Report Location:
+### Sheet Locations:
 
-- **Sheet name:** `OutsideBusinessRoot_LargeAssets`
+**Scan Results Sheet:**
+- **Name:** `OutsideBusinessRoot_LargeAssets`
+- **Contains:** All large video files found outside BUSINESS_ROOT
 - **Location:** Your Google Drive (Business account)
-- **Access:** Only you (unless you share it)
+
+**Migration Batches Sheet:**
+- **Name:** `OutsideBusinessRoot_MigrationBatches`
+- **Contains:** Organized batches of files to migrate
+- **Location:** Your Google Drive (Business account)
 
 ---
 
@@ -406,9 +532,11 @@ VIDEO_EXTENSIONS = ["mp4","mov",...]         // Default: 6 formats
 - **READ-ONLY** - The script can view data but cannot modify or delete it
 - **Execution Log** - A record of what the script did while running
 - **My Drive** - The main folder in Google Drive where your files live
+- **Migration Batch** - A group of files (default 5) organized together for systematic migration
+- **Batch ID** - A number identifying which batch a file belongs to (e.g., Batch 1, Batch 2)
 
 ---
 
-**Last Updated:** January 2, 2026
-**Script Version:** 1.0
+**Last Updated:** January 3, 2026
+**Script Version:** 2.0 (Added Migration Batch Generator)
 **Author:** Created for Business Google Drive migration project
